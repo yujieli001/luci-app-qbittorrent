@@ -6,7 +6,6 @@ PROG=/usr/bin/qbittorrent-nox
 
 get_config() {
 	config_get_bool enabled $1 enabled 1
-	config_get port $1 port 8080
 	config_get profile_dir $1 profile_dir "/etc/qbittorrent"
 }
 
@@ -21,9 +20,14 @@ start_service() {
 
 	rm -rf $profile_dir/qBittorrent/config/lockfile
 
+	# NOTE: the WebUI port/HTTPS settings are intentionally NOT passed on the
+	# command line: qBittorrent's own configuration file
+	# ($profile_dir/qBittorrent/config/qBittorrent.conf, editable through its
+	# WebUI under Options -> WebUI) is the single source of truth. Passing
+	# --webui-port here would silently override and revert those settings.
 	procd_open_instance
 	procd_set_param command $PROG
-	procd_append_param command --webui-port=$port --profile=$profile_dir
+	procd_append_param command --profile=$profile_dir
 	procd_set_param respawn
 	procd_close_instance
 }

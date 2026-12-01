@@ -10,8 +10,11 @@ msgstr "打开 Web 界面"
 msgid "qBittorrent is a cross-platform free and open-source BitTorrent client. Default username & password: admin / adminadmin"
 msgstr "qBittorrent 是一个基于 QT 的跨平台的开源 BitTorrent 客户端。默认用户名 & 密码：admin / adminadmin"
 
-msgid "WebUI Listen port"
-msgstr "WebUI 监听端口"
+msgid "WebUI Address"
+msgstr "WebUI 地址"
+
+msgid "The WebUI port and HTTPS settings are managed within the qBittorrent WebUI itself (Options -> WebUI). Changes take effect after restarting qBittorrent."
+msgstr "WebUI 端口与 HTTPS 设置请在 qBittorrent WebUI 内部（选项 -> WebUI）修改，修改后需重启 qBittorrent 才会生效。"
 
 msgid "Configuration files Path"
 msgstr "配置文件路径"

@@ -3,7 +3,7 @@
 		"description": "Grant UCI and file access for luci-app-qbittorrent",
 		"read": {
 			"file": {
-				"/etc/qbittorrent/qBittorrent/config/qBittorrent.conf": [ "read" ]
+				"/usr/share/luci-app-qbittorrent/webui-info.sh": [ "exec" ]
 			},
 			"ubus": {
 				"service": [ "list" ]

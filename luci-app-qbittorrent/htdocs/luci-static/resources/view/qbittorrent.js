@@ -12,11 +12,13 @@ var callServiceList = rpc.declare({
 	expect: { '': {} }
 });
 
-var callFileRead = rpc.declare({
+/* rpcd's file.exec takes the program in "command", not "path"; "env" is left
+ * out on purpose, rpcd refuses exec calls carrying both a session and an env. */
+var callWebUIInfo = rpc.declare({
 	object: 'file',
-	method: 'read',
-	params: [ 'path' ],
-	expect: { data: '' }
+	method: 'exec',
+	params: [ 'command', 'params' ],
+	expect: { }
 });
 
 function getServiceStatus() {
@@ -32,59 +34,31 @@ function getServiceStatus() {
 /*
  * The effective WebUI port and HTTPS toggle live in qBittorrent's own
  * configuration file (changed via "Options -> WebUI" in the qBittorrent
- * WebUI), not in the UCI configuration. Read that file so the status
- * page and the "Open Web Interface" button always reflect the URL the
- * user actually configured in qBittorrent.
+ * WebUI), not in the UCI configuration, so the status page and the
+ * "Open Web Interface" button have to read them from there.
  *
- * Two on-disk layouts have to be understood, since qBittorrent migrates
- * its settings on startup (see [Meta] MigrationVersion):
- *
- *   - old: `[Preferences]` section holding `WebUI\Port` / `WebUI\HTTPS\Enabled`
- *   - new: dedicated `[WebUI]` section holding plain `Port` / `HTTPS\Enabled`
- *
- * Both are matched while tracking the current section, because unrelated
- * sections contain similarly named keys (`Session\Port`, `Advanced\trackerPort`)
- * which a section agnostic pattern would pick up. The migrated `[WebUI]`
- * section takes precedence when both are present.
+ * The file location depends on the UCI profile_dir, which is user
+ * editable, so it cannot be covered by a fixed rpcd ACL path - a
+ * non-default profile_dir (or a symlinked one, since rpcd re-checks the
+ * realpath) would silently deny the read and leave the button on the
+ * default port. webui-info.sh resolves the path itself and only that
+ * script is granted "exec" by the ACL. It prints the parsed values, so
+ * neither the qBittorrent config layout ([Preferences] holding WebUI\*
+ * keys, or the migrated dedicated [WebUI] section) nor its escaping
+ * concerns this view.
  */
-function parseWebUIConf(text) {
-	var section = null;
-	var webui = { port: null, https: false };
-	var legacy = { port: null, https: false };
-	var lines = text.split(/\r?\n/);
+function getWebUIConfig() {
+	return L.resolveDefault(callWebUIInfo('/usr/share/luci-app-qbittorrent/webui-info.sh', []), {}).then(function (res) {
+		var conf = { port: null, https: false };
+		var out = res.stdout || '';
+		var m = out.match(/^port=(\d+)$/m);
 
-	for (var i = 0; i < lines.length; i++) {
-		var line = lines[i].replace(/^\s+|\s+$/g, '');
+		if (m)
+			conf.port = m[1];
 
-		if (/^\[.+\]$/.test(line)) {
-			section = line.substring(1, line.length - 1);
-			continue;
-		}
+		conf.https = /^https=true$/m.test(out);
 
-		if (section === 'WebUI') {
-			var port = line.match(/^Port=(\d+)$/);
-
-			if (port)
-				webui.port = port[1];
-			else if (/^HTTPS\\Enabled=true$/.test(line))
-				webui.https = true;
-		}
-		else if (section === 'Preferences') {
-			var legacyPort = line.match(/^WebUI\\Port=(\d+)$/);
-
-			if (legacyPort)
-				legacy.port = legacyPort[1];
-			else if (/^WebUI\\HTTPS\\Enabled=true$/.test(line))
-				legacy.https = true;
-		}
-	}
-
-	return (webui.port !== null) ? webui : legacy;
-}
-
-function getWebUIConfig(profileDir) {
-	return L.resolveDefault(callFileRead('%s/qBittorrent/config/qBittorrent.conf'.format(profileDir)), '').then(function (res) {
-		return parseWebUIConf(res);
+		return conf;
 	});
 }
 
@@ -108,14 +82,15 @@ function renderStatus(isRunning, webport, webhttps) {
 
 return view.extend({
 	load: function() {
-		return uci.load('qbittorrent').then(function() {
-			var profileDir = uci.get('qbittorrent', 'config', 'profile_dir') || '/etc/qbittorrent';
-			return getWebUIConfig(profileDir);
-		});
+		return Promise.all([
+			uci.load('qbittorrent'),
+			getWebUIConfig()
+		]);
 	},
 
-	render: function(webui) {
+	render: function(data) {
 		var m, s, o;
+		var webui = data[1];
 		var webport = webui.port || '8080';
 		var webhttps = webui.https;
 
@@ -137,7 +112,13 @@ return view.extend({
 			]);
 		}
 
-		s = m.section(form.NamedSection, 'config', 'qbittorrent');
+		/* Match by section type instead of by section name: setups upgraded from
+		 * older releases carry an anonymous section (`config qbittorrent`), which
+		 * NamedSection('config') cannot resolve - it blindly yields the literal
+		 * id, so no option of this section renders at all there.
+		 */
+		s = m.section(form.TypedSection, 'qbittorrent');
+		s.anonymous = true;
 
 		o = s.option(form.Flag, 'enabled', _('Enable'));
 		o.default = o.disabled;
